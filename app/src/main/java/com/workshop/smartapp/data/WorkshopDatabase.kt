@@ -854,30 +854,73 @@ class WorkshopDatabase(context: Context) :
     // تقارير الفحص
     // ---------------------------------------------------------
 
-    fun addDiagnostic(
-        customerId: Long,
-        system: String,
-        codes: String,
-        notes: String
-    ) {
-        val values = ContentValues().apply {
-            put("customer_id", customerId)
-            put("system_type", system)
-            put("dtc_codes", codes)
-            put("technician_notes", notes)
+    
+fun addDiagnostic(
+    visitId: Long,
+    system: String,
+    codes: String,
+    notes: String
+) {
+    val db = writableDatabase
+    db.beginTransaction()
+
+    try {
+        val visitInfo = db.rawQuery(
+            """
+            SELECT customer_id, vehicle_id, status
+            FROM visits
+            WHERE id = ?
+            """.trimIndent(),
+            arrayOf(visitId.toString())
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) {
+                throw IllegalArgumentException(
+                    "أمر العمل المحدد غير موجود"
+                )
+            }
+
+            Triple(
+                cursor.getLong(0),
+                cursor.getLong(1),
+                cursor.getString(2) ?: ""
+            )
         }
 
-        val db = writableDatabase
-        val id = db.insertOrThrow("diagnostics", null, values)
+        if (visitInfo.third != "مفتوحة") {
+            throw IllegalStateException(
+                "لا يمكن إضافة تقرير إلى أمر عمل مغلق"
+            )
+        }
+
+        val values = ContentValues().apply {
+            put("customer_id", visitInfo.first)
+            put("vehicle_id", visitInfo.second)
+            put("visit_id", visitId)
+            put("system_type", system.trim())
+            put("dtc_codes", codes.trim())
+            put("technician_notes", notes.trim())
+        }
+
+        val id = db.insertOrThrow(
+            "diagnostics",
+            null,
+            values
+        )
 
         log(
             db,
             "إضافة",
             "تقرير فحص",
             id.toString(),
-            "إضافة تقرير فحص للعميل رقم $customerId"
+            "إضافة تقرير فحص لأمر العمل رقم $visitId"
         )
+
+        db.setTransactionSuccessful()
+    } finally {
+        db.endTransaction()
     }
+}
+
 
     fun updateDiagnostic(
         id: Long,
@@ -935,32 +978,38 @@ class WorkshopDatabase(context: Context) :
         return deleted
     }
 
-    fun diagnostics(): List<Diagnostic> =
-        readableDatabase.rawQuery(
-            """
-            SELECT d.id, c.name AS customer_name, d.system_type,
-                   d.dtc_codes, d.technician_notes, d.check_date
-            FROM diagnostics d
-            LEFT JOIN customers c ON c.id = d.customer_id
-            ORDER BY d.id DESC
-            """.trimIndent(),
-            null
-        ).use { cursor ->
-            cursor.mapRows {
-                Diagnostic(
-                    id = it.long("id"),
-                    customerName = it.text("customer_name"),
-                    system = it.text("system_type"),
-                    codes = it.text("dtc_codes"),
-                    notes = it.text("technician_notes"),
-                    date = it.text("check_date")
-                )
-            }
+    
+fun diagnostics(): List<Diagnostic> =
+    readableDatabase.rawQuery(
+        """
+        SELECT
+            d.id,
+            c.name AS customer_name,
+            d.system_type,
+            d.dtc_codes,
+            d.technician_notes,
+            d.check_date,
+            COALESCE(v.wip_no, '') AS wip_no
+        FROM diagnostics d
+        LEFT JOIN customers c ON c.id = d.customer_id
+        LEFT JOIN visits v ON v.id = d.visit_id
+        ORDER BY d.id DESC
+        """.trimIndent(),
+        null
+    ).use { cursor ->
+        cursor.mapRows {
+            Diagnostic(
+                id = it.long("id"),
+                customerName = it.text("customer_name"),
+                system = it.text("system_type"),
+                codes = it.text("dtc_codes"),
+                notes = it.text("technician_notes"),
+                date = it.text("check_date"),
+                wipNo = it.text("wip_no")
+            )
         }
+    }
 
-    // ---------------------------------------------------------
-    // الفواتير
-    // ---------------------------------------------------------
 
     fun addInvoice(
         customerId: Long,
