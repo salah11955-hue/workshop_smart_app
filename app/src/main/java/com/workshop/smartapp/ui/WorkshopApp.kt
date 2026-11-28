@@ -22,6 +22,7 @@ import com.workshop.smartapp.model.WorkshopForm
 import com.workshop.smartapp.model.WorkshopFormSubmission
 import com.workshop.smartapp.model.WorkshopPage
 import java.util.Locale
+import com.workshop.smartapp.ui.ReceptionPage
 
 private const val WORKSHOP_NAME = "ورشة خبراء هونداي وفورد"
 private const val CONTACT = "775008077"
@@ -175,7 +176,10 @@ fun WorkshopApp(database: WorkshopDatabase) {
                                 partCount = parts.size,
                                 navigate = { page = it }
                             )
-
+WorkshopPage.RECEIVING -> ReceptionPage(
+    database = database,
+    customers = customers
+)
                             WorkshopPage.CUSTOMERS -> CustomersPage(
                                 items = customers,
                                 add = { openAdd(WorkshopForm.CUSTOMER) },
@@ -530,7 +534,9 @@ private fun HomePage(
     )
 
     Spacer(Modifier.height(12.dp))
-
+SummaryCard("استقبال السيارات وفتح أوامر العمل", 0) {
+    navigate(WorkshopPage.RECEIVING)
+}
     SummaryCard("العملاء والمركبات", customerCount) {
         navigate(WorkshopPage.CUSTOMERS)
     }
