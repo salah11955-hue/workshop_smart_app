@@ -17,10 +17,8 @@ data class Diagnostic(
     val system: String,
     val codes: String,
     val notes: String,
-    val date: String
-    val notes: String,
-val date: String,
-val wipNo: String = ""
+    val date: String,
+    val wipNo: String = ""
 )
 
 data class Invoice(
