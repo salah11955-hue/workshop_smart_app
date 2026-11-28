@@ -10,9 +10,10 @@ import com.workshop.smartapp.model.Customer
 import com.workshop.smartapp.model.Diagnostic
 import com.workshop.smartapp.model.Invoice
 import com.workshop.smartapp.model.Part
+import java.util.Locale
 
 class WorkshopDatabase(context: Context) :
-    SQLiteOpenHelper(context, "workshop_data.db", null, 3) {
+    SQLiteOpenHelper(context, "workshop_data.db", null, 4) {
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
@@ -24,6 +25,7 @@ class WorkshopDatabase(context: Context) :
         createVehicleAndVisitTables(db)
         addVehicleLinksToRecords(db)
         createAuditTable(db)
+        createWipInfrastructure(db)
     }
 
     private fun createCoreTables(db: SQLiteDatabase) {
@@ -113,6 +115,7 @@ class WorkshopDatabase(context: Context) :
                 complaint TEXT,
                 notes TEXT,
                 status TEXT DEFAULT 'مفتوحة',
+                wip_no TEXT UNIQUE,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY(customer_id) REFERENCES customers(id),
                 FOREIGN KEY(vehicle_id) REFERENCES vehicles(id)
@@ -139,6 +142,143 @@ class WorkshopDatabase(context: Context) :
                 description TEXT NOT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
+            """.trimIndent()
+        )
+    }
+
+    // ---------------------------------------------------------
+    // بنية أرقام أوامر العمل WIP
+    // ---------------------------------------------------------
+
+    private fun createWipInfrastructure(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS wip_registry (
+                wip_no TEXT PRIMARY KEY,
+                visit_id INTEGER,
+                issued_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """.trimIndent()
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS wip_sequence (
+                id INTEGER PRIMARY KEY CHECK(id = 1),
+                next_number INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+
+        db.execSQL(
+            """
+            INSERT OR IGNORE INTO wip_sequence (id, next_number)
+            VALUES (1, 1)
+            """.trimIndent()
+        )
+    }
+
+    private fun hasColumn(
+        db: SQLiteDatabase,
+        table: String,
+        column: String
+    ): Boolean {
+        db.rawQuery("PRAGMA table_info($table)", null).use { cursor ->
+            val nameIndex = cursor.getColumnIndex("name")
+
+            while (cursor.moveToNext()) {
+                if (cursor.getString(nameIndex) == column) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private fun migrateExistingVisitsToWip(db: SQLiteDatabase) {
+        if (!hasColumn(db, "visits", "wip_no")) {
+            db.execSQL("ALTER TABLE visits ADD COLUMN wip_no TEXT")
+        }
+
+        createWipInfrastructure(db)
+
+        var nextNumber = 1L
+
+        db.rawQuery(
+            """
+            SELECT id, wip_no
+            FROM visits
+            ORDER BY id ASC
+            """.trimIndent(),
+            null
+        ).use { cursor ->
+
+            while (cursor.moveToNext()) {
+                val visitId = cursor.getLong(0)
+                val existingWip = cursor.getString(1)
+
+                val wipNo = if (!existingWip.isNullOrBlank()) {
+                    existingWip
+                } else {
+                    var candidate: String
+
+                    do {
+                        candidate = String.format(
+                            Locale.US,
+                            "WIP-%06d",
+                            nextNumber
+                        )
+                        nextNumber++
+                    } while (
+                        db.rawQuery(
+                            "SELECT 1 FROM wip_registry WHERE wip_no = ?",
+                            arrayOf(candidate)
+                        ).use { it.moveToFirst() }
+                    )
+
+                    candidate
+                }
+
+                val visitValues = ContentValues().apply {
+                    put("wip_no", wipNo)
+                }
+
+                db.update(
+                    "visits",
+                    visitValues,
+                    "id = ?",
+                    arrayOf(visitId.toString())
+                )
+
+                val registryValues = ContentValues().apply {
+                    put("wip_no", wipNo)
+                    put("visit_id", visitId)
+                }
+
+                db.insertWithOnConflict(
+                    "wip_registry",
+                    null,
+                    registryValues,
+                    SQLiteDatabase.CONFLICT_IGNORE
+                )
+            }
+        }
+
+        val sequenceValues = ContentValues().apply {
+            put("next_number", nextNumber)
+        }
+
+        db.update(
+            "wip_sequence",
+            sequenceValues,
+            "id = 1",
+            null
+        )
+
+        db.execSQL(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_visits_wip_no
+            ON visits(wip_no)
             """.trimIndent()
         )
     }
@@ -194,6 +334,10 @@ class WorkshopDatabase(context: Context) :
         if (oldVersion < 3) {
             createAuditTable(db)
         }
+
+        if (oldVersion < 4) {
+            migrateExistingVisitsToWip(db)
+        }
     }
 
     // ---------------------------------------------------------
@@ -213,6 +357,7 @@ class WorkshopDatabase(context: Context) :
             put("entity_id", id)
             put("description", description)
         }
+
         db.insert("audit_log", null, values)
     }
 
@@ -270,10 +415,18 @@ class WorkshopDatabase(context: Context) :
                     put("make_model", car.trim())
                     put("plate", plate.trim())
                 }
+
                 db.insertOrThrow("vehicles", null, vehicle)
             }
 
-            log(db, "إضافة", "عميل", customerId.toString(), "إضافة العميل: $name")
+            log(
+                db,
+                "إضافة",
+                "عميل",
+                customerId.toString(),
+                "إضافة العميل: $name"
+            )
+
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -309,17 +462,23 @@ class WorkshopDatabase(context: Context) :
 
             if (!changed) return false
 
-            // تحديث بيانات السيارة القديمة الأولى فقط.
             val firstVehicle = db.rawQuery(
-                "SELECT id FROM vehicles WHERE customer_id = ? ORDER BY id ASC LIMIT 1",
+                """
+                SELECT id FROM vehicles
+                WHERE customer_id = ?
+                ORDER BY id ASC LIMIT 1
+                """.trimIndent(),
                 arrayOf(id.toString())
-            ).use { if (it.moveToFirst()) it.getLong(0) else null }
+            ).use {
+                if (it.moveToFirst()) it.getLong(0) else null
+            }
 
             if (firstVehicle != null) {
                 val vehicleValues = ContentValues().apply {
                     put("make_model", car.trim())
                     put("plate", plate.trim())
                 }
+
                 db.update(
                     "vehicles",
                     vehicleValues,
@@ -332,10 +491,18 @@ class WorkshopDatabase(context: Context) :
                     put("make_model", car.trim())
                     put("plate", plate.trim())
                 }
+
                 db.insertOrThrow("vehicles", null, vehicleValues)
             }
 
-            log(db, "تعديل", "عميل", id.toString(), "تعديل بيانات العميل: $name")
+            log(
+                db,
+                "تعديل",
+                "عميل",
+                id.toString(),
+                "تعديل بيانات العميل: $name"
+            )
+
             db.setTransactionSuccessful()
             return true
         } finally {
@@ -343,10 +510,6 @@ class WorkshopDatabase(context: Context) :
         }
     }
 
-    /**
-     * لا يحذف العميل إذا كانت له تقارير أو فواتير أو مركبات أو زيارات.
-     * يعيد false عند وجود سجلات مرتبطة.
-     */
     fun deleteCustomer(id: Long): Boolean {
         val db = writableDatabase
         db.beginTransaction()
@@ -360,8 +523,15 @@ class WorkshopDatabase(context: Context) :
                     (SELECT COUNT(*) FROM visits WHERE customer_id = ?) +
                     (SELECT COUNT(*) FROM vehicles WHERE customer_id = ?)
                 """.trimIndent(),
-                arrayOf(id.toString(), id.toString(), id.toString(), id.toString())
-            ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+                arrayOf(
+                    id.toString(),
+                    id.toString(),
+                    id.toString(),
+                    id.toString()
+                )
+            ).use {
+                if (it.moveToFirst()) it.getInt(0) else 0
+            }
 
             if (related > 0) return false
 
@@ -372,7 +542,13 @@ class WorkshopDatabase(context: Context) :
             ) > 0
 
             if (deleted) {
-                log(db, "حذف", "عميل", id.toString(), "حذف العميل رقم $id")
+                log(
+                    db,
+                    "حذف",
+                    "عميل",
+                    id.toString(),
+                    "حذف العميل رقم $id"
+                )
             }
 
             db.setTransactionSuccessful()
@@ -425,11 +601,17 @@ class WorkshopDatabase(context: Context) :
             put("color", color.trim())
         }
 
-        val id = writableDatabase.insertOrThrow("vehicles", null, values)
+        val db = writableDatabase
+        val id = db.insertOrThrow("vehicles", null, values)
+
         log(
-            writableDatabase, "إضافة", "مركبة", id.toString(),
+            db,
+            "إضافة",
+            "مركبة",
+            id.toString(),
             "إضافة مركبة $makeModel للعميل رقم $customerId"
         )
+
         return id
     }
 
@@ -450,6 +632,7 @@ class WorkshopDatabase(context: Context) :
         }
 
         val db = writableDatabase
+
         val changed = db.update(
             "vehicles",
             values,
@@ -458,13 +641,21 @@ class WorkshopDatabase(context: Context) :
         ) > 0
 
         if (changed) {
-            log(db, "تعديل", "مركبة", id.toString(), "تعديل بيانات المركبة رقم $id")
+            log(
+                db,
+                "تعديل",
+                "مركبة",
+                id.toString(),
+                "تعديل بيانات المركبة رقم $id"
+            )
         }
+
         return changed
     }
 
     fun deleteVehicle(id: Long): Boolean {
         val db = writableDatabase
+
         val related = db.rawQuery(
             """
             SELECT
@@ -473,7 +664,9 @@ class WorkshopDatabase(context: Context) :
                 (SELECT COUNT(*) FROM invoices WHERE vehicle_id = ?)
             """.trimIndent(),
             arrayOf(id.toString(), id.toString(), id.toString())
-        ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+        ).use {
+            if (it.moveToFirst()) it.getInt(0) else 0
+        }
 
         if (related > 0) return false
 
@@ -484,8 +677,15 @@ class WorkshopDatabase(context: Context) :
         ) > 0
 
         if (deleted) {
-            log(db, "حذف", "مركبة", id.toString(), "حذف المركبة رقم $id")
+            log(
+                db,
+                "حذف",
+                "مركبة",
+                id.toString(),
+                "حذف المركبة رقم $id"
+            )
         }
+
         return deleted
     }
 
@@ -513,7 +713,7 @@ class WorkshopDatabase(context: Context) :
         }
 
     // ---------------------------------------------------------
-    // زيارات الصيانة
+    // زيارات الصيانة وأرقام WIP
     // ---------------------------------------------------------
 
     fun addVisit(
@@ -524,25 +724,83 @@ class WorkshopDatabase(context: Context) :
         notes: String,
         status: String = "مفتوحة"
     ): Long {
-        val values = ContentValues().apply {
-            put("customer_id", customerId)
-            put("vehicle_id", vehicleId)
-            put("odometer", odometer)
-            put("complaint", complaint)
-            put("notes", notes)
-            put("status", status)
-        }
+        val db = writableDatabase
+        db.beginTransaction()
 
-        val id = writableDatabase.insertOrThrow("visits", null, values)
-        log(writableDatabase, "إضافة", "زيارة", id.toString(), "فتح زيارة صيانة رقم $id")
-        return id
+        try {
+            val nextNumber = db.rawQuery(
+                "SELECT next_number FROM wip_sequence WHERE id = 1",
+                null
+            ).use { cursor ->
+                if (cursor.moveToFirst()) {
+                    cursor.getLong(0)
+                } else {
+                    throw IllegalStateException(
+                        "عداد أرقام WIP غير مهيأ"
+                    )
+                }
+            }
+
+            val wipNo = String.format(
+                Locale.US,
+                "WIP-%06d",
+                nextNumber
+            )
+
+            val values = ContentValues().apply {
+                put("customer_id", customerId)
+                put("vehicle_id", vehicleId)
+                put("odometer", odometer)
+                put("complaint", complaint.trim())
+                put("notes", notes.trim())
+                put("status", status)
+                put("wip_no", wipNo)
+            }
+
+            val visitId = db.insertOrThrow("visits", null, values)
+
+            val registryValues = ContentValues().apply {
+                put("wip_no", wipNo)
+                put("visit_id", visitId)
+            }
+
+            db.insertOrThrow(
+                "wip_registry",
+                null,
+                registryValues
+            )
+
+            val sequenceValues = ContentValues().apply {
+                put("next_number", nextNumber + 1)
+            }
+
+            db.update(
+                "wip_sequence",
+                sequenceValues,
+                "id = 1",
+                null
+            )
+
+            log(
+                db,
+                "إضافة",
+                "زيارة",
+                visitId.toString(),
+                "فتح أمر العمل $wipNo"
+            )
+
+            db.setTransactionSuccessful()
+            return visitId
+        } finally {
+            db.endTransaction()
+        }
     }
 
     fun visits(customerId: Long): List<VisitRecord> =
         readableDatabase.rawQuery(
             """
             SELECT id, customer_id, vehicle_id, odometer,
-                   complaint, notes, status, created_at
+                   complaint, notes, status, wip_no, created_at
             FROM visits
             WHERE customer_id = ?
             ORDER BY id DESC
@@ -558,7 +816,36 @@ class WorkshopDatabase(context: Context) :
                     complaint = it.text("complaint"),
                     notes = it.text("notes"),
                     status = it.text("status"),
+                    wipNo = it.text("wip_no"),
                     date = it.text("created_at")
+                )
+            }
+        }
+
+    fun visitByWip(wipNo: String): VisitRecord? =
+        readableDatabase.rawQuery(
+            """
+            SELECT id, customer_id, vehicle_id, odometer,
+                   complaint, notes, status, wip_no, created_at
+            FROM visits
+            WHERE UPPER(wip_no) = UPPER(?)
+            LIMIT 1
+            """.trimIndent(),
+            arrayOf(wipNo.trim())
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) {
+                null
+            } else {
+                VisitRecord(
+                    id = cursor.getLong(cursor.getColumnIndexOrThrow("id")),
+                    customerId = cursor.getLong(cursor.getColumnIndexOrThrow("customer_id")),
+                    vehicleId = cursor.getLong(cursor.getColumnIndexOrThrow("vehicle_id")),
+                    odometer = cursor.getLong(cursor.getColumnIndexOrThrow("odometer")),
+                    complaint = cursor.getString(cursor.getColumnIndexOrThrow("complaint")) ?: "",
+                    notes = cursor.getString(cursor.getColumnIndexOrThrow("notes")) ?: "",
+                    status = cursor.getString(cursor.getColumnIndexOrThrow("status")) ?: "",
+                    wipNo = cursor.getString(cursor.getColumnIndexOrThrow("wip_no")) ?: "",
+                    date = cursor.getString(cursor.getColumnIndexOrThrow("created_at")) ?: ""
                 )
             }
         }
@@ -580,9 +867,14 @@ class WorkshopDatabase(context: Context) :
             put("technician_notes", notes)
         }
 
-        val id = writableDatabase.insertOrThrow("diagnostics", null, values)
+        val db = writableDatabase
+        val id = db.insertOrThrow("diagnostics", null, values)
+
         log(
-            writableDatabase, "إضافة", "تقرير فحص", id.toString(),
+            db,
+            "إضافة",
+            "تقرير فحص",
+            id.toString(),
             "إضافة تقرير فحص للعميل رقم $customerId"
         )
     }
@@ -600,6 +892,7 @@ class WorkshopDatabase(context: Context) :
         }
 
         val db = writableDatabase
+
         val changed = db.update(
             "diagnostics",
             values,
@@ -608,13 +901,21 @@ class WorkshopDatabase(context: Context) :
         ) > 0
 
         if (changed) {
-            log(db, "تعديل", "تقرير فحص", id.toString(), "تعديل تقرير الفحص رقم $id")
+            log(
+                db,
+                "تعديل",
+                "تقرير فحص",
+                id.toString(),
+                "تعديل تقرير الفحص رقم $id"
+            )
         }
+
         return changed
     }
 
     fun deleteDiagnostic(id: Long): Boolean {
         val db = writableDatabase
+
         val deleted = db.delete(
             "diagnostics",
             "id = ?",
@@ -622,8 +923,15 @@ class WorkshopDatabase(context: Context) :
         ) > 0
 
         if (deleted) {
-            log(db, "حذف", "تقرير فحص", id.toString(), "حذف تقرير الفحص رقم $id")
+            log(
+                db,
+                "حذف",
+                "تقرير فحص",
+                id.toString(),
+                "حذف تقرير الفحص رقم $id"
+            )
         }
+
         return deleted
     }
 
@@ -668,9 +976,14 @@ class WorkshopDatabase(context: Context) :
             put("total_amount", parts + labor)
         }
 
-        val id = writableDatabase.insertOrThrow("invoices", null, values)
+        val db = writableDatabase
+        val id = db.insertOrThrow("invoices", null, values)
+
         log(
-            writableDatabase, "إضافة", "فاتورة", id.toString(),
+            db,
+            "إضافة",
+            "فاتورة",
+            id.toString(),
             "إضافة فاتورة للعميل رقم $customerId"
         )
     }
@@ -689,6 +1002,7 @@ class WorkshopDatabase(context: Context) :
         }
 
         val db = writableDatabase
+
         val changed = db.update(
             "invoices",
             values,
@@ -697,13 +1011,21 @@ class WorkshopDatabase(context: Context) :
         ) > 0
 
         if (changed) {
-            log(db, "تعديل", "فاتورة", id.toString(), "تعديل الفاتورة رقم $id")
+            log(
+                db,
+                "تعديل",
+                "فاتورة",
+                id.toString(),
+                "تعديل الفاتورة رقم $id"
+            )
         }
+
         return changed
     }
 
     fun deleteInvoice(id: Long): Boolean {
         val db = writableDatabase
+
         val deleted = db.delete(
             "invoices",
             "id = ?",
@@ -711,8 +1033,15 @@ class WorkshopDatabase(context: Context) :
         ) > 0
 
         if (deleted) {
-            log(db, "حذف", "فاتورة", id.toString(), "حذف الفاتورة رقم $id")
+            log(
+                db,
+                "حذف",
+                "فاتورة",
+                id.toString(),
+                "حذف الفاتورة رقم $id"
+            )
         }
+
         return deleted
     }
 
@@ -759,11 +1088,10 @@ class WorkshopDatabase(context: Context) :
         db.beginTransaction()
 
         try {
-            val cursor = db.rawQuery(
+            val exists = db.rawQuery(
                 "SELECT id FROM inventory WHERE part_number = ?",
                 arrayOf(number)
-            )
-            val exists = cursor.use { it.moveToFirst() }
+            ).use { it.moveToFirst() }
 
             if (exists) {
                 db.execSQL(
@@ -784,10 +1112,18 @@ class WorkshopDatabase(context: Context) :
                     put("quantity", quantity)
                     put("unit_price", price)
                 }
+
                 db.insertOrThrow("inventory", null, values)
             }
 
-            log(db, "إضافة/تحديث", "قطعة غيار", number, "تحديث قطعة الغيار: $name")
+            log(
+                db,
+                "إضافة/تحديث",
+                "قطعة غيار",
+                number,
+                "تحديث قطعة الغيار: $name"
+            )
+
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -808,30 +1144,42 @@ class WorkshopDatabase(context: Context) :
             put("category", category.trim())
             put("quantity", quantity)
             put("unit_price", price)
-            
         }
 
         val db = writableDatabase
+
         val changed = db.update(
             "inventory",
             values,
             "part_number = ?",
             arrayOf(oldNumber)
         ) > 0
-if (changed) {
-    db.execSQL(
-        "UPDATE inventory SET last_updated = CURRENT_TIMESTAMP WHERE part_number = ?",
-        arrayOf(number.trim())
-    )
-}
+
         if (changed) {
-            log(db, "تعديل", "قطعة غيار", number, "تعديل قطعة الغيار: $name")
+            db.execSQL(
+                """
+                UPDATE inventory
+                SET last_updated = CURRENT_TIMESTAMP
+                WHERE part_number = ?
+                """.trimIndent(),
+                arrayOf(number.trim())
+            )
+
+            log(
+                db,
+                "تعديل",
+                "قطعة غيار",
+                number,
+                "تعديل قطعة الغيار: $name"
+            )
         }
+
         return changed
     }
 
     fun deletePart(number: String): Boolean {
         val db = writableDatabase
+
         val deleted = db.delete(
             "inventory",
             "part_number = ?",
@@ -839,8 +1187,15 @@ if (changed) {
         ) > 0
 
         if (deleted) {
-            log(db, "حذف", "قطعة غيار", number, "حذف قطعة الغيار $number")
+            log(
+                db,
+                "حذف",
+                "قطعة غيار",
+                number,
+                "حذف قطعة الغيار $number"
+            )
         }
+
         return deleted
     }
 
@@ -887,6 +1242,7 @@ data class VisitRecord(
     val complaint: String,
     val notes: String,
     val status: String,
+    val wipNo: String,
     val date: String
 )
 
@@ -899,14 +1255,9 @@ data class AuditRecord(
     val date: String
 )
 
-private inline fun <T> Cursor.mapRows(block: (Cursor) -> T): List<T> {
-    val result = mutableListOf<T>()
-    while (moveToNext()) result.add(block(this))
-    return result
-}
-
-private fun Cursor.text(column: String): String =
-    getString(getColumnIndexOrThrow(column)) ?: ""
+// -------------------------------------------------------------
+// امتدادات قراءة Cursor
+// -------------------------------------------------------------
 
 private fun Cursor.long(column: String): Long =
     getLong(getColumnIndexOrThrow(column))
@@ -916,3 +1267,18 @@ private fun Cursor.int(column: String): Int =
 
 private fun Cursor.double(column: String): Double =
     getDouble(getColumnIndexOrThrow(column))
+
+private fun Cursor.text(column: String): String =
+    getString(getColumnIndexOrThrow(column)) ?: ""
+
+private inline fun <T> Cursor.mapRows(
+    transform: (Cursor) -> T
+): List<T> {
+    val result = mutableListOf<T>()
+
+    while (moveToNext()) {
+        result.add(transform(this))
+    }
+
+    return result
+}
