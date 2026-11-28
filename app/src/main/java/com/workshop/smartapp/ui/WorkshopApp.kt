@@ -22,7 +22,6 @@ import com.workshop.smartapp.model.WorkshopForm
 import com.workshop.smartapp.model.WorkshopFormSubmission
 import com.workshop.smartapp.model.WorkshopPage
 import java.util.Locale
-import com.workshop.smartapp.ui.ReceptionPage
 
 private const val WORKSHOP_NAME = "ورشة خبراء هونداي وفورد"
 private const val CONTACT = "775008077"
@@ -176,10 +175,12 @@ fun WorkshopApp(database: WorkshopDatabase) {
                                 partCount = parts.size,
                                 navigate = { page = it }
                             )
-WorkshopPage.RECEIVING -> ReceptionPage(
-    database = database,
-    customers = customers
-)
+
+                            WorkshopPage.RECEIVING -> ReceptionPage(
+                                database = database,
+                                customers = customers
+                            )
+
                             WorkshopPage.CUSTOMERS -> CustomersPage(
                                 items = customers,
                                 add = { openAdd(WorkshopForm.CUSTOMER) },
@@ -240,17 +241,26 @@ WorkshopPage.RECEIVING -> ReceptionPage(
                 WorkshopFormDialog(
                     type = current.form,
                     customers = customers,
+                    database = database,
                     initialValues = current.initialValues,
                     showCustomerPicker = current.recordId == null &&
                         current.form.requiresCustomer,
-                    dialogTitle = if (current.recordId != null ||
-                        current.oldPartNumber != null) {
+                    dialogTitle = if (
+                        current.recordId != null ||
+                        current.oldPartNumber != null
+                    ) {
                         "تعديل ${current.form.title}"
                     } else {
                         current.form.title
                     },
-                    saveLabel = if (current.recordId != null ||
-                        current.oldPartNumber != null) "حفظ التعديلات" else "حفظ",
+                    saveLabel = if (
+                        current.recordId != null ||
+                        current.oldPartNumber != null
+                    ) {
+                        "حفظ التعديلات"
+                    } else {
+                        "حفظ"
+                    },
                     onDismiss = { editor = null },
                     onSave = { submission ->
                         val error = saveForm(
@@ -277,7 +287,9 @@ WorkshopPage.RECEIVING -> ReceptionPage(
                     onDismissRequest = { deleteRequest = null },
                     title = { Text("تأكيد الحذف") },
                     text = {
-                        Text("هل أنت متأكد من حذف ${request.title}؟ لا يمكن التراجع عن هذه العملية.")
+                        Text(
+                            "هل أنت متأكد من حذف ${request.title}؟ لا يمكن التراجع عن هذه العملية."
+                        )
                     },
                     confirmButton = {
                         TextButton(
@@ -366,7 +378,10 @@ private fun saveForm(
             WorkshopForm.CUSTOMER -> {
                 if (values.size < 5) {
                     "بيانات النموذج غير مكتملة"
-                } else if (values[0].isBlank() || values[1].isBlank()) {
+                } else if (
+                    values[0].isBlank() ||
+                    values[1].isBlank()
+                ) {
                     "اسم العميل ورقم الهاتف مطلوبان"
                 } else {
                     if (recordId == null) {
@@ -386,7 +401,9 @@ private fun saveForm(
                             values[3].trim(),
                             values[4].trim()
                         )
-                        if (!updated) return "لم يتم العثور على العميل المطلوب تعديله"
+                        if (!updated) {
+                            return "لم يتم العثور على العميل المطلوب تعديله"
+                        }
                     }
                     null
                 }
@@ -409,8 +426,22 @@ private fun saveForm(
                         return "العميل المختار غير موجود"
                     }
 
+                    val visitId = submission.visitId
+                        ?: return "اختر أمر عمل مفتوحاً أولاً"
+
+                    val visitBelongsToCustomer = database
+                        .visits(customerId)
+                        .any {
+                            it.id == visitId &&
+                                it.status == "مفتوحة"
+                        }
+
+                    if (!visitBelongsToCustomer) {
+                        return "أمر العمل غير صالح أو لم يعد مفتوحاً"
+                    }
+
                     database.addDiagnostic(
-                        customerId,
+                        visitId,
                         values[0].trim(),
                         values[1].trim(),
                         values[2].trim()
@@ -426,6 +457,7 @@ private fun saveForm(
                         return "لم يتم العثور على التقرير المطلوب تعديله"
                     }
                 }
+
                 null
             }
 
@@ -437,9 +469,15 @@ private fun saveForm(
                 val partsCost = values[1].toDoubleOrNull()
                 val laborCost = values[2].toDoubleOrNull()
 
-                if (values[0].isBlank()) return "تفاصيل الصيانة مطلوبة"
-                if (partsCost == null || laborCost == null ||
-                    partsCost < 0 || laborCost < 0
+                if (values[0].isBlank()) {
+                    return "تفاصيل الصيانة مطلوبة"
+                }
+
+                if (
+                    partsCost == null ||
+                    laborCost == null ||
+                    partsCost < 0 ||
+                    laborCost < 0
                 ) {
                     return "أدخل تكاليف صحيحة غير سالبة"
                 }
@@ -469,6 +507,7 @@ private fun saveForm(
                         return "لم يتم العثور على الفاتورة المطلوبة"
                     }
                 }
+
                 null
             }
 
@@ -480,12 +519,18 @@ private fun saveForm(
                 val quantity = values[3].toIntOrNull()
                 val price = values[4].toDoubleOrNull()
 
-                if (values[0].isBlank() || values[1].isBlank()) {
+                if (
+                    values[0].isBlank() ||
+                    values[1].isBlank()
+                ) {
                     return "رقم القطعة واسمها مطلوبان"
                 }
 
-                if (quantity == null || quantity < 0 ||
-                    price == null || price < 0
+                if (
+                    quantity == null ||
+                    quantity < 0 ||
+                    price == null ||
+                    price < 0
                 ) {
                     return "أدخل كمية وسعراً صحيحين غير سالبين"
                 }
@@ -511,6 +556,7 @@ private fun saveForm(
                         return "لم يتم العثور على قطعة الغيار المطلوبة"
                     }
                 }
+
                 null
             }
         }
@@ -534,18 +580,23 @@ private fun HomePage(
     )
 
     Spacer(Modifier.height(12.dp))
-SummaryCard("استقبال السيارات وفتح أوامر العمل", 0) {
-    navigate(WorkshopPage.RECEIVING)
-}
+
+    SummaryCard("استقبال السيارات وفتح أوامر العمل", 0) {
+        navigate(WorkshopPage.RECEIVING)
+    }
+
     SummaryCard("العملاء والمركبات", customerCount) {
         navigate(WorkshopPage.CUSTOMERS)
     }
+
     SummaryCard("تقارير الفحص", diagnosticCount) {
         navigate(WorkshopPage.DIAGNOSTICS)
     }
+
     SummaryCard("الفواتير", invoiceCount) {
         navigate(WorkshopPage.INVOICES)
     }
+
     SummaryCard("قطع الغيار", partCount) {
         navigate(WorkshopPage.INVENTORY)
     }
@@ -584,7 +635,9 @@ private fun CustomersPage(
 ) {
     PageTitle("العملاء والمركبات", "تسجيل عميل", add)
 
-    if (items.isEmpty()) EmptyMessage("لا يوجد عملاء مسجلون بعد.")
+    if (items.isEmpty()) {
+        EmptyMessage("لا يوجد عملاء مسجلون بعد.")
+    }
 
     items.forEach { customer ->
         InfoCard(
@@ -611,12 +664,15 @@ private fun DiagnosticsPage(
 ) {
     PageTitle("تقارير فحص الأعطال", "إضافة تقرير", add)
 
-    if (items.isEmpty()) EmptyMessage("لا توجد تقارير فحص مسجلة بعد.")
+    if (items.isEmpty()) {
+        EmptyMessage("لا توجد تقارير فحص مسجلة بعد.")
+    }
 
     items.forEach { item ->
         InfoCard(
             title = "تقرير #${item.id} — ${item.customerName}",
             details = """
+                أمر العمل: ${item.wipNo.ifBlank { "تقرير سابق غير مرتبط" }}
                 النظام: ${item.system}
                 أكواد DTC: ${item.codes}
                 ملاحظات الفني: ${item.notes}
@@ -642,7 +698,9 @@ private fun InvoicesPage(
         details = "${money(items.sumOf { it.total })} ريال"
     )
 
-    if (items.isEmpty()) EmptyMessage("لا توجد فواتير مسجلة بعد.")
+    if (items.isEmpty()) {
+        EmptyMessage("لا توجد فواتير مسجلة بعد.")
+    }
 
     items.forEach { item ->
         InfoCard(
@@ -669,7 +727,9 @@ private fun InventoryPage(
 ) {
     PageTitle("مخزون قطع الغيار", "إضافة قطعة", add)
 
-    if (items.isEmpty()) EmptyMessage("لا توجد قطع غيار مسجلة بعد.")
+    if (items.isEmpty()) {
+        EmptyMessage("لا توجد قطع غيار مسجلة بعد.")
+    }
 
     items.forEach { item ->
         InfoCard(
@@ -700,10 +760,12 @@ private fun PageTitle(
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold
         )
+
         Button(onClick = onAction) {
             Text(action)
         }
     }
+
     Spacer(Modifier.height(8.dp))
 }
 
@@ -726,6 +788,7 @@ private fun InfoCard(
 
             if (onEdit != null || onDelete != null) {
                 Spacer(Modifier.height(8.dp))
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
@@ -735,6 +798,7 @@ private fun InfoCard(
                             Text("تعديل")
                         }
                     }
+
                     if (onDelete != null) {
                         TextButton(
                             onClick = onDelete,
