@@ -18,6 +18,7 @@ data class Diagnostic(
     val codes: String,
     val notes: String,
     val date: String
+    val wipNo: String = ""
 )
 
 data class Invoice(
@@ -129,5 +130,6 @@ enum class WorkshopForm(
 
 data class WorkshopFormSubmission(
     val fields: List<String>,
-    val customerId: Long? = null
+    val customerId: Long? = null,
+    val visitId: Long? = null
 )
