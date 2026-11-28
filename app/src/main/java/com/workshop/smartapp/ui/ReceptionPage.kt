@@ -12,6 +12,7 @@ import com.workshop.smartapp.data.WorkshopDatabase
 import com.workshop.smartapp.data.VehicleRecord
 import com.workshop.smartapp.data.VisitRecord
 import com.workshop.smartapp.model.Customer
+import com.workshop.smartapp.model.Diagnostic
 
 @Composable
 fun ReceptionPage(
@@ -61,6 +62,27 @@ fun ReceptionPage(
         } ?: emptyList()
     }
 
+    val workOrderReports = remember(searchedVisit?.id, refreshKey) {
+        searchedVisit?.let { visit ->
+            database.diagnostics().filter {
+                it.wipNo.equals(visit.wipNo, ignoreCase = true)
+            }
+        } ?: emptyList()
+    }
+
+    val workOrderCustomer = remember(searchedVisit?.customerId, customers) {
+        searchedVisit?.let { visit ->
+            customers.firstOrNull { it.id == visit.customerId }
+        }
+    }
+
+    val workOrderVehicle = remember(searchedVisit?.id, refreshKey) {
+        searchedVisit?.let { visit ->
+            database.vehicles(visit.customerId)
+                .firstOrNull { it.id == visit.vehicleId }
+        }
+    }
+
     Column(
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -87,7 +109,9 @@ fun ReceptionPage(
                 error = null
             },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("بحث عن العميل بالاسم أو الهاتف أو السيارة أو اللوحة") },
+            label = {
+                Text("بحث عن العميل بالاسم أو الهاتف أو السيارة أو اللوحة")
+            },
             singleLine = true
         )
 
@@ -119,9 +143,11 @@ fun ReceptionPage(
                                 fontWeight = FontWeight.Bold
                             )
                             Text("الهاتف: ${customer.phone}")
+
                             if (customer.car.isNotBlank()) {
                                 Text("السيارة: ${customer.car}")
                             }
+
                             if (customer.plate.isNotBlank()) {
                                 Text("اللوحة: ${customer.plate}")
                             }
@@ -194,13 +220,18 @@ fun ReceptionPage(
                                 vehicle.makeModel,
                                 fontWeight = FontWeight.Bold
                             )
-                            Text("اللوحة: ${vehicle.plate.ifBlank { "غير مسجلة" }}")
+                            Text(
+                                "اللوحة: ${vehicle.plate.ifBlank { "غير مسجلة" }}"
+                            )
+
                             if (vehicle.vin.isNotBlank()) {
                                 Text("VIN: ${vehicle.vin}")
                             }
+
                             if (vehicle.year.isNotBlank()) {
                                 Text("السنة: ${vehicle.year}")
                             }
+
                             if (isSelected) {
                                 Text(
                                     "تم اختيار هذه السيارة",
@@ -265,12 +296,6 @@ fun ReceptionPage(
                         val meter = odometer.toLongOrNull()
 
                         when {
-                            selectedCustomer == null ->
-                                error = "اختر العميل أولاً"
-
-                            selectedVehicle == null ->
-                                error = "اختر السيارة أولاً"
-
                             meter == null ->
                                 error = "أدخل قراءة عداد صحيحة"
 
@@ -294,14 +319,16 @@ fun ReceptionPage(
                                     refreshKey++
 
                                     if (createdVisit == null) {
-                                        message = "تم فتح أمر العمل، لكن تعذر عرض رقمه الآن. ابحث عنه من خانة WIP."
+                                        message =
+                                            "تم فتح أمر العمل، لكن تعذر عرض رقمه الآن. ابحث عنه من خانة WIP."
                                     } else {
                                         odometer = ""
                                         complaint = ""
                                         notes = ""
                                     }
                                 } catch (e: Exception) {
-                                    error = "تعذر فتح أمر العمل: ${e.localizedMessage ?: "خطأ غير معروف"}"
+                                    error =
+                                        "تعذر فتح أمر العمل: ${e.localizedMessage ?: "خطأ غير معروف"}"
                                 }
                             }
                         }
@@ -335,25 +362,38 @@ fun ReceptionPage(
                             "تم فتح أمر العمل بنجاح",
                             fontWeight = FontWeight.Bold
                         )
+
                         Spacer(Modifier.height(8.dp))
+
                         Text(
                             visit.wipNo,
                             style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.primary
                         )
+
                         Text("رقم الزيارة: ${visit.id}")
                         Text("العميل: ${customer.name}")
                         Text("السيارة: ${selectedVehicle?.makeModel.orEmpty()}")
                         Text("العداد: ${visit.odometer} كم")
                         Text("الحالة: ${visit.status}")
                         Text("التاريخ: ${visit.date}")
+
+                        TextButton(
+                            onClick = {
+                                searchedVisit = visit
+                                wipQuery = visit.wipNo
+                            }
+                        ) {
+                            Text("فتح ملف أمر العمل")
+                        }
                     }
                 }
             }
 
             if (visits.isNotEmpty()) {
                 Spacer(Modifier.height(18.dp))
+
                 Text(
                     "سجل زيارات العميل",
                     style = MaterialTheme.typography.titleMedium,
@@ -365,6 +405,10 @@ fun ReceptionPage(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 4.dp)
+                            .clickable {
+                                searchedVisit = visit
+                                wipQuery = visit.wipNo
+                            }
                     ) {
                         Column(Modifier.padding(12.dp)) {
                             Text(
@@ -376,6 +420,12 @@ fun ReceptionPage(
                             Text("العداد: ${visit.odometer} كم")
                             Text("الحالة: ${visit.status}")
                             Text("التاريخ: ${visit.date}")
+
+                            Text(
+                                "اضغط لفتح ملف أمر العمل",
+                                color = MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.labelMedium
+                            )
                         }
                     }
                 }
@@ -424,27 +474,14 @@ fun ReceptionPage(
         }
 
         searchedVisit?.let { visit ->
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp)
-            ) {
-                Column(Modifier.padding(14.dp)) {
-                    Text(
-                        visit.wipNo,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text("رقم الزيارة: ${visit.id}")
-                    Text("رقم العميل: ${visit.customerId}")
-                    Text("رقم السيارة: ${visit.vehicleId}")
-                    Text("العداد: ${visit.odometer} كم")
-                    Text("الشكوى: ${visit.complaint}")
-                    Text("ملاحظات: ${visit.notes}")
-                    Text("الحالة: ${visit.status}")
-                    Text("التاريخ: ${visit.date}")
-                }
-            }
+            Spacer(Modifier.height(12.dp))
+
+            WorkOrderDetailsCard(
+                visit = visit,
+                customer = workOrderCustomer,
+                vehicle = workOrderVehicle,
+                reports = workOrderReports
+            )
         }
 
         message?.let {
@@ -452,6 +489,144 @@ fun ReceptionPage(
                 it,
                 modifier = Modifier.padding(top = 8.dp),
                 color = MaterialTheme.colorScheme.error
+            )
+        }
+    }
+}
+
+@Composable
+private fun WorkOrderDetailsCard(
+    visit: VisitRecord,
+    customer: Customer?,
+    vehicle: VehicleRecord?,
+    reports: List<Diagnostic>
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp)
+        ) {
+            Text(
+                "ملف أمر العمل",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+
+            Spacer(Modifier.height(8.dp))
+
+            Text(
+                visit.wipNo,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.primary
+            )
+
+            HorizontalDivider(Modifier.padding(vertical = 10.dp))
+
+            Text(
+                "بيانات العميل",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+
+            Text("الاسم: ${customer?.name ?: "غير متاح"}")
+            Text("الهاتف: ${customer?.phone ?: "غير متاح"}")
+
+            Spacer(Modifier.height(10.dp))
+
+            Text(
+                "بيانات المركبة",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+
+            Text("السيارة: ${vehicle?.makeModel ?: "غير متاحة"}")
+            Text("اللوحة: ${vehicle?.plate?.ifBlank { "غير مسجلة" } ?: "غير متاحة"}")
+
+            if (!vehicle?.vin.isNullOrBlank()) {
+                Text("رقم الهيكل: ${vehicle?.vin}")
+            }
+
+            if (!vehicle?.year.isNullOrBlank()) {
+                Text("سنة الصنع: ${vehicle?.year}")
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            Text(
+                "بيانات الاستقبال",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+
+            Text("قراءة العداد: ${visit.odometer} كم")
+            Text("الشكوى: ${visit.complaint}")
+            Text("ملاحظات الاستقبال: ${visit.notes.ifBlank { "لا توجد" }}")
+            Text("الحالة: ${visit.status}")
+            Text("تاريخ فتح الأمر: ${visit.date}")
+
+            HorizontalDivider(Modifier.padding(vertical = 12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "تقارير الفحص المرتبطة",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Text(
+                    reports.size.toString(),
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            if (reports.isEmpty()) {
+                Text(
+                    "لا توجد تقارير فحص مرتبطة بأمر العمل حتى الآن.",
+                    modifier = Modifier.padding(top = 8.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                reports.forEachIndexed { index, report ->
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(
+                                "تقرير فحص ${index + 1}",
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text("النظام: ${report.system}")
+                            Text("أكواد DTC: ${report.codes.ifBlank { "لا توجد" }}")
+                            Text("ملاحظات الفني: ${report.notes.ifBlank { "لا توجد" }}")
+                            Text("التاريخ: ${report.date}")
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            Text(
+                "رقم الزيارة الداخلي: ${visit.id}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
