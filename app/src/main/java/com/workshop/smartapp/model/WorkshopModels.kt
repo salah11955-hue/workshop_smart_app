@@ -72,6 +72,7 @@ data class WorkshopAuditEntry(
 
 enum class WorkshopPage(val title: String) {
     HOME("الرئيسية"),
+    RECEIVING("استقبال السيارات"),
     CUSTOMERS("العملاء والمركبات"),
     DIAGNOSTICS("فحص الأعطال"),
     INVOICES("الفواتير والتقارير"),
