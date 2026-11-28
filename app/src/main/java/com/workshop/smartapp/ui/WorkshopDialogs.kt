@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.workshop.smartapp.data.WorkshopDatabase
 import com.workshop.smartapp.model.Customer
 import com.workshop.smartapp.model.WorkshopForm
 import com.workshop.smartapp.model.WorkshopFormSubmission
@@ -21,6 +22,7 @@ import com.workshop.smartapp.model.WorkshopFormSubmission
 fun WorkshopFormDialog(
     type: WorkshopForm,
     customers: List<Customer>,
+    database: WorkshopDatabase,
     onDismiss: () -> Unit,
     onSave: (WorkshopFormSubmission) -> String?,
     initialValues: List<String> = emptyList(),
@@ -41,11 +43,24 @@ fun WorkshopFormDialog(
         mutableStateOf(initialCustomerId)
     }
 
+    var selectedVisitId by remember(type, initialCustomerId) {
+        mutableStateOf<Long?>(null)
+    }
+
     var customerPickerOpen by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
     val selectedCustomer = customers.firstOrNull {
         it.id == selectedCustomerId
+    }
+
+    val availableVisits = remember(type, selectedCustomerId) {
+        if (type == WorkshopForm.DIAGNOSTIC && selectedCustomerId != null) {
+            database.visits(selectedCustomerId!!)
+                .filter { it.status == "مفتوحة" }
+        } else {
+            emptyList()
+        }
     }
 
     AlertDialog(
@@ -88,6 +103,72 @@ fun WorkshopFormDialog(
                     Spacer(Modifier.height(12.dp))
                 }
 
+                if (type == WorkshopForm.DIAGNOSTIC && showCustomerPicker) {
+                    Text(
+                        "اختر أمر العمل المفتوح",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+
+                    Spacer(Modifier.height(6.dp))
+
+                    if (selectedCustomer != null && availableVisits.isEmpty()) {
+                        Text(
+                            "لا يوجد أمر عمل مفتوح لهذا العميل. افتح زيارة جديدة من صفحة استقبال السيارات أولاً.",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+
+                    availableVisits.forEach { visit ->
+                        val selected = selectedVisitId == visit.id
+
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .clickable {
+                                    selectedVisitId = visit.id
+                                    error = null
+                                },
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (selected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surface
+                                }
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = selected,
+                                    onClick = {
+                                        selectedVisitId = visit.id
+                                        error = null
+                                    }
+                                )
+
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        visit.wipNo,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text("الشكوى: ${visit.complaint}")
+                                    Text("العداد: ${visit.odometer} كم")
+                                    Text("التاريخ: ${visit.date}")
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                }
+
                 type.fields.forEachIndexed { index, field ->
                     OutlinedTextField(
                         value = values[index],
@@ -122,13 +203,18 @@ fun WorkshopFormDialog(
             }
         },
         confirmButton = {
+            val canSave = !showCustomerPicker ||
+                (selectedCustomer != null &&
+                    (type != WorkshopForm.DIAGNOSTIC || selectedVisitId != null))
+
             TextButton(
-                enabled = !showCustomerPicker || selectedCustomer != null,
+                enabled = canSave,
                 onClick = {
                     error = onSave(
                         WorkshopFormSubmission(
                             fields = values.toList(),
-                            customerId = selectedCustomerId
+                            customerId = selectedCustomerId,
+                            visitId = selectedVisitId
                         )
                     )
                 }
@@ -149,6 +235,7 @@ fun WorkshopFormDialog(
             onDismiss = { customerPickerOpen = false },
             onSelect = {
                 selectedCustomerId = it.id
+                selectedVisitId = null
                 customerPickerOpen = false
                 error = null
             }
