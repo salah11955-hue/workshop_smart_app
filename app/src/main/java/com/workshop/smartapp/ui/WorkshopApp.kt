@@ -462,54 +462,66 @@ private fun saveForm(
             }
 
             WorkshopForm.INVOICE -> {
-                if (values.size < 3) {
-                    return "بيانات الفاتورة غير مكتملة"
-                }
+    if (values.size < 3) {
+        return "بيانات الفاتورة غير مكتملة"
+    }
 
-                val partsCost = values[1].toDoubleOrNull()
-                val laborCost = values[2].toDoubleOrNull()
+    val partsCost = values[1].toDoubleOrNull()
+    val laborCost = values[2].toDoubleOrNull()
 
-                if (values[0].isBlank()) {
-                    return "تفاصيل الصيانة مطلوبة"
-                }
+    if (values[0].isBlank()) {
+        return "تفاصيل الصيانة مطلوبة"
+    }
 
-                if (
-                    partsCost == null ||
-                    laborCost == null ||
-                    partsCost < 0 ||
-                    laborCost < 0
-                ) {
-                    return "أدخل تكاليف صحيحة غير سالبة"
-                }
+    if (
+        partsCost == null ||
+        laborCost == null ||
+        partsCost < 0 ||
+        laborCost < 0
+    ) {
+        return "أدخل تكاليف صحيحة غير سالبة"
+    }
 
-                if (recordId == null) {
-                    val customerId = submission.customerId
-                        ?: return "اختر عميلاً أولاً"
+    if (recordId == null) {
+        val customerId = submission.customerId
+            ?: return "اختر عميلاً أولاً"
 
-                    if (customers.none { it.id == customerId }) {
-                        return "العميل المختار غير موجود"
-                    }
+        if (customers.none { it.id == customerId }) {
+            return "العميل المختار غير موجود"
+        }
 
-                    database.addInvoice(
-                        customerId,
-                        values[0].trim(),
-                        partsCost,
-                        laborCost
-                    )
-                } else {
-                    if (!database.updateInvoice(
-                            recordId,
-                            values[0].trim(),
-                            partsCost,
-                            laborCost
-                        )
-                    ) {
-                        return "لم يتم العثور على الفاتورة المطلوبة"
-                    }
-                }
+        val visitId = submission.visitId
+            ?: return "اختر أمر العمل الذي ستصدر له الفاتورة"
 
-                null
-            }
+        val validVisit = database.visits(customerId).any {
+            it.id == visitId && it.status == "مفتوحة"
+        }
+
+        if (!validVisit) {
+            return "أمر العمل غير صالح أو لم يعد مفتوحاً"
+        }
+
+        database.addInvoice(
+            customerId,
+            visitId,
+            values[0].trim(),
+            partsCost,
+            laborCost
+        )
+    } else {
+        if (!database.updateInvoice(
+                recordId,
+                values[0].trim(),
+                partsCost,
+                laborCost
+            )
+        ) {
+            return "لم يتم العثور على الفاتورة المطلوبة"
+        }
+    }
+
+    null
+}
 
             WorkshopForm.PART -> {
                 if (values.size < 5) {
