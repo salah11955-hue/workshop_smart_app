@@ -55,13 +55,17 @@ fun WorkshopFormDialog(
     }
 
     val availableVisits = remember(type, selectedCustomerId) {
-        if (type == WorkshopForm.DIAGNOSTIC && selectedCustomerId != null) {
-            database.visits(selectedCustomerId!!)
-                .filter { it.status == "مفتوحة" }
-        } else {
-            emptyList()
-        }
+    if (
+        (type == WorkshopForm.DIAGNOSTIC ||
+            type == WorkshopForm.INVOICE) &&
+        selectedCustomerId != null
+    ) {
+        database.visits(selectedCustomerId!!)
+            .filter { it.status == "مفتوحة" }
+    } else {
+        emptyList()
     }
+}
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -103,18 +107,28 @@ fun WorkshopFormDialog(
                     Spacer(Modifier.height(12.dp))
                 }
 
-                if (type == WorkshopForm.DIAGNOSTIC && showCustomerPicker) {
+                if (
+    (type == WorkshopForm.DIAGNOSTIC ||
+        type == WorkshopForm.INVOICE) &&
+    showCustomerPicker
+) {
                     Text(
-                        "اختر أمر العمل المفتوح",
+                       if (type == WorkshopForm.INVOICE) {
+    "اختر أمر العمل الذي ستصدر له الفاتورة"
+} else {
+    "اختر أمر العمل المفتوح"
+}
                         style = MaterialTheme.typography.titleMedium
                     )
 
                     Spacer(Modifier.height(6.dp))
 
                     if (selectedCustomer != null && availableVisits.isEmpty()) {
-                        Text(
-                            "لا يوجد أمر عمل مفتوح لهذا العميل. افتح زيارة جديدة من صفحة استقبال السيارات أولاً.",
-                            color = MaterialTheme.colorScheme.error,
+                        Text(if (type == WorkshopForm.INVOICE) {
+    "لا يوجد أمر عمل مفتوح لهذا العميل. افتح أمر عمل من صفحة الاستقبال أولاً."
+} else {
+    "لا يوجد أمر عمل مفتوح لهذا العميل. افتح زيارة جديدة من صفحة استقبال السيارات أولاً."
+}           color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
@@ -203,22 +217,15 @@ fun WorkshopFormDialog(
             }
         },
         confirmButton = {
-            val canSave = !showCustomerPicker ||
-                (selectedCustomer != null &&
-                    (type != WorkshopForm.DIAGNOSTIC || selectedVisitId != null))
+            val requiresVisit =
+    type == WorkshopForm.DIAGNOSTIC ||
+        type == WorkshopForm.INVOICE
 
-            TextButton(
-                enabled = canSave,
-                onClick = {
-                    error = onSave(
-                        WorkshopFormSubmission(
-                            fields = values.toList(),
-                            customerId = selectedCustomerId,
-                            visitId = selectedVisitId
-                        )
-                    )
-                }
-            ) {
+val canSave = !showCustomerPicker ||
+    (
+        selectedCustomer != null &&
+            (!requiresVisit || selectedVisitId != null)
+    )
                 Text(saveLabel)
             }
         },
