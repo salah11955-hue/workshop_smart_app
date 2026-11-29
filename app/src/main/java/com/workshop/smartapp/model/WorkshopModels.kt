@@ -29,7 +29,8 @@ data class Invoice(
     val parts: Double,
     val labor: Double,
     val total: Double,
-    val date: String
+    val date: String,
+    val wipNo: String = ""
 )
 
 data class Part(
