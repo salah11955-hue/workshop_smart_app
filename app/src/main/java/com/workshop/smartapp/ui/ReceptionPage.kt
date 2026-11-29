@@ -1,4 +1,3 @@
-
 package com.workshop.smartapp.ui
 
 import androidx.compose.foundation.clickable
@@ -70,23 +69,29 @@ fun ReceptionPage(
             }
         } ?: emptyList()
     }
-val workOrderInvoices = remember(searchedVisit?.id, refreshKey) {
-    searchedVisit?.let { visit ->
-        database.invoices().filter {
-            it.wipNo.equals(visit.wipNo, ignoreCase = true)
-        }
-    } ?: emptyList()
-}
+
+    val workOrderInvoices = remember(searchedVisit?.id, refreshKey) {
+        searchedVisit?.let { visit ->
+            database.invoices().filter {
+                it.wipNo.equals(visit.wipNo, ignoreCase = true)
+            }
+        } ?: emptyList()
+    }
+
     val workOrderCustomer = remember(searchedVisit?.customerId, customers) {
         searchedVisit?.let { visit ->
-            customers.firstOrNull { it.id == visit.customerId }
+            customers.firstOrNull {
+                it.id == visit.customerId
+            }
         }
     }
 
     val workOrderVehicle = remember(searchedVisit?.id, refreshKey) {
         searchedVisit?.let { visit ->
             database.vehicles(visit.customerId)
-                .firstOrNull { it.id == visit.vehicleId }
+                .firstOrNull {
+                    it.id == visit.vehicleId
+                }
         }
     }
 
@@ -266,7 +271,9 @@ val workOrderInvoices = remember(searchedVisit?.id, refreshKey) {
                         error = null
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("قراءة العداد بالكيلومتر") },
+                    label = {
+                        Text("قراءة العداد بالكيلومتر")
+                    },
                     singleLine = true
                 )
 
@@ -279,17 +286,23 @@ val workOrderInvoices = remember(searchedVisit?.id, refreshKey) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 8.dp),
-                    label = { Text("شكوى العميل / العطل") },
+                    label = {
+                        Text("شكوى العميل / العطل")
+                    },
                     minLines = 3
                 )
 
                 OutlinedTextField(
                     value = notes,
-                    onValueChange = { notes = it },
+                    onValueChange = {
+                        notes = it
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 8.dp),
-                    label = { Text("ملاحظات الاستقبال") },
+                    label = {
+                        Text("ملاحظات الاستقبال")
+                    },
                     minLines = 2
                 )
 
@@ -303,11 +316,13 @@ val workOrderInvoices = remember(searchedVisit?.id, refreshKey) {
                         val meter = odometer.toLongOrNull()
 
                         when {
-                            meter == null ->
+                            meter == null -> {
                                 error = "أدخل قراءة عداد صحيحة"
+                            }
 
-                            complaint.isBlank() ->
+                            complaint.isBlank() -> {
                                 error = "اكتب شكوى العميل أو سبب الزيارة"
+                            }
 
                             else -> {
                                 try {
@@ -321,7 +336,9 @@ val workOrderInvoices = remember(searchedVisit?.id, refreshKey) {
 
                                     createdVisit = database
                                         .visits(customer.id)
-                                        .firstOrNull { it.id == visitId }
+                                        .firstOrNull {
+                                            it.id == visitId
+                                        }
 
                                     refreshKey++
 
@@ -455,7 +472,9 @@ val workOrderInvoices = remember(searchedVisit?.id, refreshKey) {
                 message = null
             },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("رقم أمر العمل، مثال WIP-000125") },
+            label = {
+                Text("رقم أمر العمل، مثال WIP-000125")
+            },
             singleLine = true
         )
 
@@ -487,7 +506,8 @@ val workOrderInvoices = remember(searchedVisit?.id, refreshKey) {
                 visit = visit,
                 customer = workOrderCustomer,
                 vehicle = workOrderVehicle,
-                reports = workOrderReports
+                reports = workOrderReports,
+                invoices = workOrderInvoices
             )
         }
 
@@ -501,7 +521,6 @@ val workOrderInvoices = remember(searchedVisit?.id, refreshKey) {
     }
 }
 
-
 @Composable
 private fun WorkOrderDetailsCard(
     visit: VisitRecord,
@@ -509,7 +528,7 @@ private fun WorkOrderDetailsCard(
     vehicle: VehicleRecord?,
     reports: List<Diagnostic>,
     invoices: List<Invoice>
-)
+) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -557,7 +576,11 @@ private fun WorkOrderDetailsCard(
             )
 
             Text("السيارة: ${vehicle?.makeModel ?: "غير متاحة"}")
-            Text("اللوحة: ${vehicle?.plate?.ifBlank { "غير مسجلة" } ?: "غير متاحة"}")
+            Text(
+                "اللوحة: ${
+                    vehicle?.plate?.ifBlank { "غير مسجلة" } ?: "غير متاحة"
+                }"
+            )
 
             if (!vehicle?.vin.isNullOrBlank()) {
                 Text("رقم الهيكل: ${vehicle?.vin}")
@@ -630,59 +653,60 @@ private fun WorkOrderDetailsCard(
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
-
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
-Text(
-    "الفواتير المرتبطة بأمر العمل",
-    style = MaterialTheme.typography.titleMedium,
-    fontWeight = FontWeight.Bold
-)
-
-if (invoices.isEmpty()) {
-    Text(
-        "لا توجد فواتير مرتبطة بهذا الأمر حتى الآن.",
-        modifier = Modifier.padding(top = 8.dp),
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-} else {
-    invoices.forEach { invoice ->
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant
+            Text(
+                "الفواتير المرتبطة بأمر العمل",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
             )
-        ) {
-            Column(Modifier.padding(12.dp)) {
+
+            if (invoices.isEmpty()) {
                 Text(
-                    "فاتورة #${invoice.id}",
-                    fontWeight = FontWeight.Bold
+                    "لا توجد فواتير مرتبطة بهذا الأمر حتى الآن.",
+                    modifier = Modifier.padding(top = 8.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Text("الأعمال: ${invoice.details}")
-                Text("قطع الغيار: ${invoice.parts} ريال")
-                Text("أجور اليد: ${invoice.labor} ريال")
+            } else {
+                invoices.forEach { invoice ->
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(
+                                "فاتورة #${invoice.id}",
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text("الأعمال: ${invoice.details}")
+                            Text("قطع الغيار: ${invoice.parts} ريال")
+                            Text("أجور اليد: ${invoice.labor} ريال")
+                            Text(
+                                "الإجمالي: ${invoice.total} ريال",
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text("التاريخ: ${invoice.date}")
+                        }
+                    }
+                }
+
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+
                 Text(
-                    "الإجمالي: ${invoice.total} ريال",
-                    fontWeight = FontWeight.Bold
+                    "إجمالي فواتير أمر العمل: ${
+                        invoices.sumOf { it.total }
+                    } ريال",
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.primary
                 )
-                Text("التاريخ: ${invoice.date}")
             }
-        }
-    }
 
-    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Spacer(Modifier.height(8.dp))
 
-    Text(
-        "إجمالي فواتير أمر العمل: ${
-            invoices.sumOf { it.total }
-        } ريال",
-        fontWeight = FontWeight.ExtraBold,
-        color = MaterialTheme.colorScheme.primary
-    )
-}
             Text(
                 "رقم الزيارة الداخلي: ${visit.id}",
                 style = MaterialTheme.typography.labelSmall,
