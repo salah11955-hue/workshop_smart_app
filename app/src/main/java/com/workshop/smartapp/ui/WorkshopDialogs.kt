@@ -1,4 +1,3 @@
-
 package com.workshop.smartapp.ui
 
 import androidx.compose.foundation.clickable
@@ -54,18 +53,24 @@ fun WorkshopFormDialog(
         it.id == selectedCustomerId
     }
 
+    val requiresVisit =
+        type == WorkshopForm.DIAGNOSTIC ||
+            type == WorkshopForm.INVOICE
+
     val availableVisits = remember(type, selectedCustomerId) {
-    if (
-        (type == WorkshopForm.DIAGNOSTIC ||
-            type == WorkshopForm.INVOICE) &&
-        selectedCustomerId != null
-    ) {
-        database.visits(selectedCustomerId!!)
-            .filter { it.status == "مفتوحة" }
-    } else {
-        emptyList()
+        if (requiresVisit && selectedCustomerId != null) {
+            database.visits(selectedCustomerId!!)
+                .filter { it.status == "مفتوحة" }
+        } else {
+            emptyList()
+        }
     }
-}
+
+    val canSave = !showCustomerPicker ||
+        (
+            selectedCustomer != null &&
+                (!requiresVisit || selectedVisitId != null)
+        )
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -86,7 +91,9 @@ fun WorkshopFormDialog(
                     Spacer(Modifier.height(6.dp))
 
                     OutlinedButton(
-                        onClick = { customerPickerOpen = true },
+                        onClick = {
+                            customerPickerOpen = true
+                        },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
@@ -107,28 +114,29 @@ fun WorkshopFormDialog(
                     Spacer(Modifier.height(12.dp))
                 }
 
-                if (
-    (type == WorkshopForm.DIAGNOSTIC ||
-        type == WorkshopForm.INVOICE) &&
-    showCustomerPicker
-) {
+                if (requiresVisit && showCustomerPicker) {
                     Text(
-                       if (type == WorkshopForm.INVOICE) {
-    "اختر أمر العمل الذي ستصدر له الفاتورة"
-} else {
-    "اختر أمر العمل المفتوح"
-}
+                        text = if (type == WorkshopForm.INVOICE) {
+                            "اختر أمر العمل الذي ستصدر له الفاتورة"
+                        } else {
+                            "اختر أمر العمل المفتوح"
+                        },
                         style = MaterialTheme.typography.titleMedium
                     )
 
                     Spacer(Modifier.height(6.dp))
 
-                    if (selectedCustomer != null && availableVisits.isEmpty()) {
-                        Text(if (type == WorkshopForm.INVOICE) {
-    "لا يوجد أمر عمل مفتوح لهذا العميل. افتح أمر عمل من صفحة الاستقبال أولاً."
-} else {
-    "لا يوجد أمر عمل مفتوح لهذا العميل. افتح زيارة جديدة من صفحة استقبال السيارات أولاً."
-}           color = MaterialTheme.colorScheme.error,
+                    if (
+                        selectedCustomer != null &&
+                        availableVisits.isEmpty()
+                    ) {
+                        Text(
+                            text = if (type == WorkshopForm.INVOICE) {
+                                "لا يوجد أمر عمل مفتوح لهذا العميل. افتح أمر عمل من صفحة الاستقبال أولاً."
+                            } else {
+                                "لا يوجد أمر عمل مفتوح لهذا العميل. افتح زيارة جديدة من صفحة استقبال السيارات أولاً."
+                            },
+                            color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
@@ -166,9 +174,11 @@ fun WorkshopFormDialog(
                                     }
                                 )
 
-                                Column(Modifier.weight(1f)) {
+                                Column(
+                                    modifier = Modifier.weight(1f)
+                                ) {
                                     Text(
-                                        visit.wipNo,
+                                        text = visit.wipNo,
                                         style = MaterialTheme.typography.titleMedium,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -217,15 +227,18 @@ fun WorkshopFormDialog(
             }
         },
         confirmButton = {
-            val requiresVisit =
-    type == WorkshopForm.DIAGNOSTIC ||
-        type == WorkshopForm.INVOICE
-
-val canSave = !showCustomerPicker ||
-    (
-        selectedCustomer != null &&
-            (!requiresVisit || selectedVisitId != null)
-    )
+            TextButton(
+                enabled = canSave,
+                onClick = {
+                    error = onSave(
+                        WorkshopFormSubmission(
+                            fields = values.toList(),
+                            customerId = selectedCustomerId,
+                            visitId = selectedVisitId
+                        )
+                    )
+                }
+            ) {
                 Text(saveLabel)
             }
         },
@@ -239,7 +252,9 @@ val canSave = !showCustomerPicker ||
     if (customerPickerOpen) {
         CustomerPickerDialog(
             customers = customers,
-            onDismiss = { customerPickerOpen = false },
+            onDismiss = {
+                customerPickerOpen = false
+            },
             onSelect = {
                 selectedCustomerId = it.id
                 selectedVisitId = null
@@ -268,7 +283,9 @@ private fun CustomerPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("اختيار العميل") },
+        title = {
+            Text("اختيار العميل")
+        },
         text = {
             Column(
                 modifier = Modifier
@@ -277,9 +294,13 @@ private fun CustomerPickerDialog(
             ) {
                 OutlinedTextField(
                     value = query,
-                    onValueChange = { query = it },
+                    onValueChange = {
+                        query = it
+                    },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("ابحث بالاسم أو رقم الهاتف") },
+                    label = {
+                        Text("ابحث بالاسم أو رقم الهاتف")
+                    },
                     singleLine = true
                 )
 
@@ -300,7 +321,9 @@ private fun CustomerPickerDialog(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = 4.dp)
-                                    .clickable { onSelect(customer) }
+                                    .clickable {
+                                        onSelect(customer)
+                                    }
                             ) {
                                 Column(
                                     modifier = Modifier.padding(12.dp)
