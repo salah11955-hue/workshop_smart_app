@@ -70,7 +70,13 @@ fun ReceptionPage(
             }
         } ?: emptyList()
     }
-
+val workOrderInvoices = remember(searchedVisit?.id, refreshKey) {
+    searchedVisit?.let { visit ->
+        database.invoices().filter {
+            it.wipNo.equals(visit.wipNo, ignoreCase = true)
+        }
+    } ?: emptyList()
+}
     val workOrderCustomer = remember(searchedVisit?.customerId, customers) {
         searchedVisit?.let { visit ->
             customers.firstOrNull { it.id == visit.customerId }
@@ -495,13 +501,15 @@ fun ReceptionPage(
     }
 }
 
+
 @Composable
 private fun WorkOrderDetailsCard(
     visit: VisitRecord,
     customer: Customer?,
     vehicle: VehicleRecord?,
-    reports: List<Diagnostic>
-) {
+    reports: List<Diagnostic>,
+    invoices: List<Invoice>
+)
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -624,6 +632,57 @@ private fun WorkOrderDetailsCard(
 
             Spacer(Modifier.height(8.dp))
 
+            HorizontalDivider(Modifier.padding(vertical = 12.dp))
+
+Text(
+    "الفواتير المرتبطة بأمر العمل",
+    style = MaterialTheme.typography.titleMedium,
+    fontWeight = FontWeight.Bold
+)
+
+if (invoices.isEmpty()) {
+    Text(
+        "لا توجد فواتير مرتبطة بهذا الأمر حتى الآن.",
+        modifier = Modifier.padding(top = 8.dp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+} else {
+    invoices.forEach { invoice ->
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant
+            )
+        ) {
+            Column(Modifier.padding(12.dp)) {
+                Text(
+                    "فاتورة #${invoice.id}",
+                    fontWeight = FontWeight.Bold
+                )
+                Text("الأعمال: ${invoice.details}")
+                Text("قطع الغيار: ${invoice.parts} ريال")
+                Text("أجور اليد: ${invoice.labor} ريال")
+                Text(
+                    "الإجمالي: ${invoice.total} ريال",
+                    fontWeight = FontWeight.Bold
+                )
+                Text("التاريخ: ${invoice.date}")
+            }
+        }
+    }
+
+    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+
+    Text(
+        "إجمالي فواتير أمر العمل: ${
+            invoices.sumOf { it.total }
+        } ريال",
+        fontWeight = FontWeight.ExtraBold,
+        color = MaterialTheme.colorScheme.primary
+    )
+}
             Text(
                 "رقم الزيارة الداخلي: ${visit.id}",
                 style = MaterialTheme.typography.labelSmall,
