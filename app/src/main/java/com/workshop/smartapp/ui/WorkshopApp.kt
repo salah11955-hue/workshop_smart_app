@@ -718,7 +718,8 @@ private fun InvoicesPage(
         InfoCard(
             title = "فاتورة #${item.id} — ${item.customerName} (${item.car})",
             details = """
-                الأعمال: ${item.details}
+                أمر العمل: ${item.wipNo.ifBlank { "فاتورة قديمة غير مرتبطة" }}
+الأعمال: ${item.details}
                 قطع الغيار: ${money(item.parts)} ريال
                 أجور اليد: ${money(item.labor)} ريال
                 الإجمالي: ${money(item.total)} ريال
