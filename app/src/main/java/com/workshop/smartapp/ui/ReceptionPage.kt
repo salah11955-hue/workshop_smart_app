@@ -13,6 +13,7 @@ import com.workshop.smartapp.data.VehicleRecord
 import com.workshop.smartapp.data.VisitRecord
 import com.workshop.smartapp.model.Customer
 import com.workshop.smartapp.model.Diagnostic
+import com.workshop.smartapp.model.Invoice
 
 @Composable
 fun ReceptionPage(
