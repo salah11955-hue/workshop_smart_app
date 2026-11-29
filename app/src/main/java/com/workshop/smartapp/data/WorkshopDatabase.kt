@@ -1012,20 +1012,57 @@ fun diagnostics(): List<Diagnostic> =
 
 
     fun addInvoice(
-        customerId: Long,
-        details: String,
-        parts: Double,
-        labor: Double
-    ) {
+    customerId: Long,
+    visitId: Long,
+    details: String,
+    parts: Double,
+    labor: Double
+) {
+    val db = writableDatabase
+    db.beginTransaction()
+
+    try {
+        val visitInfo = db.rawQuery(
+            """
+            SELECT customer_id, vehicle_id, status
+            FROM visits
+            WHERE id = ?
+            """.trimIndent(),
+            arrayOf(visitId.toString())
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) {
+                throw IllegalArgumentException("أمر العمل غير موجود")
+            }
+
+            Triple(
+                cursor.getLong(0),
+                cursor.getLong(1),
+                cursor.getString(2) ?: ""
+            )
+        }
+
+        if (visitInfo.first != customerId) {
+            throw IllegalArgumentException(
+                "أمر العمل لا يتبع العميل المحدد"
+            )
+        }
+
+        if (visitInfo.third != "مفتوحة") {
+            throw IllegalStateException(
+                "لا يمكن إصدار فاتورة جديدة لأمر عمل مغلق"
+            )
+        }
+
         val values = ContentValues().apply {
             put("customer_id", customerId)
-            put("service_details", details)
+            put("vehicle_id", visitInfo.second)
+            put("visit_id", visitId)
+            put("service_details", details.trim())
             put("parts_cost", parts)
             put("labor_cost", labor)
             put("total_amount", parts + labor)
         }
 
-        val db = writableDatabase
         val id = db.insertOrThrow("invoices", null, values)
 
         log(
@@ -1033,10 +1070,14 @@ fun diagnostics(): List<Diagnostic> =
             "إضافة",
             "فاتورة",
             id.toString(),
-            "إضافة فاتورة للعميل رقم $customerId"
+            "إضافة فاتورة لأمر العمل رقم $visitId"
         )
-    }
 
+        db.setTransactionSuccessful()
+    } finally {
+        db.endTransaction()
+    }
+}
     fun updateInvoice(
         id: Long,
         details: String,
@@ -1095,32 +1136,43 @@ fun diagnostics(): List<Diagnostic> =
     }
 
     fun invoices(): List<Invoice> =
-        readableDatabase.rawQuery(
-            """
-            SELECT i.id, c.name AS customer_name,
-                   COALESCE(v.make_model, c.car_model, '') AS car_model,
-                   i.service_details, i.parts_cost, i.labor_cost,
-                   i.total_amount, i.invoice_date
-            FROM invoices i
-            LEFT JOIN customers c ON c.id = i.customer_id
-            LEFT JOIN vehicles v ON v.id = i.vehicle_id
-            ORDER BY i.id DESC
-            """.trimIndent(),
-            null
-        ).use { cursor ->
-            cursor.mapRows {
-                Invoice(
-                    id = it.long("id"),
-                    customerName = it.text("customer_name"),
-                    car = it.text("car_model"),
-                    details = it.text("service_details"),
-                    parts = it.double("parts_cost"),
-                    labor = it.double("labor_cost"),
-                    total = it.double("total_amount"),
-                    date = it.text("invoice_date")
-                )
-            }
+    readableDatabase.rawQuery(
+        """
+        SELECT
+            i.id,
+            c.name AS customer_name,
+            COALESCE(v.make_model, c.car_model, '') AS car_model,
+            i.service_details,
+            i.parts_cost,
+            i.labor_cost,
+            i.total_amount,
+            i.invoice_date,
+            COALESCE(w.wip_no, '') AS wip_no
+        FROM invoices i
+        LEFT JOIN customers c
+            ON c.id = i.customer_id
+        LEFT JOIN vehicles v
+            ON v.id = i.vehicle_id
+        LEFT JOIN visits w
+            ON w.id = i.visit_id
+        ORDER BY i.id DESC
+        """.trimIndent(),
+        null
+    ).use { cursor ->
+        cursor.mapRows {
+            Invoice(
+                id = it.long("id"),
+                customerName = it.text("customer_name"),
+                car = it.text("car_model"),
+                details = it.text("service_details"),
+                parts = it.double("parts_cost"),
+                labor = it.double("labor_cost"),
+                total = it.double("total_amount"),
+                date = it.text("invoice_date"),
+                wipNo = it.text("wip_no")
+            )
         }
+    }
 
     // ---------------------------------------------------------
     // المخزون
